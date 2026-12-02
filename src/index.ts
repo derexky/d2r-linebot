@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { middleware, messagingApi, webhook } from '@line/bot-sdk';
-import { saveContact } from './firebase';
+import { saveContact, saveQuery } from './firebase';
 import { handleListCommand, handlePriceCommand, HELP_TEXT, isPriceCommand } from './price-handler';
 
 const app = express();
@@ -34,6 +34,13 @@ async function recordContact(source?: webhook.Source) {
   }
 }
 
+// Usage stats for d2r-admin; prefers the user id so group members count as separate users
+async function recordQuery(source: webhook.Source | undefined, text: string) {
+  const id = source?.userId ?? (source?.type === 'group' ? source.groupId : source?.type === 'room' ? source.roomId : undefined);
+  if (!id) return;
+  await saveQuery(id, text).catch((err) => console.error('record query failed', err));
+}
+
 app.post('/webhook', lineMiddleware, async (req, res) => {
   try {
     const events: webhook.Event[] = req.body.events;
@@ -44,20 +51,26 @@ app.post('/webhook', lineMiddleware, async (req, res) => {
         if (event.type !== 'message' || event.message.type !== 'text') return;
         const text = (event.message as webhook.TextMessageContent).text.trim();
         if (text === '/help' || text === '/h') {
-          await client.replyMessage({
-            replyToken: (event as webhook.MessageEvent).replyToken!,
-            messages: [{ type: 'text', text: HELP_TEXT }],
-          });
+          await Promise.all([
+            recordQuery(event.source, text),
+            client.replyMessage({
+              replyToken: (event as webhook.MessageEvent).replyToken!,
+              messages: [{ type: 'text', text: HELP_TEXT }],
+            }),
+          ]);
           return;
         }
         let reply: string;
         if (text === '/list' || text === '/l') reply = await handleListCommand();
         else if (isPriceCommand(text)) reply = await handlePriceCommand(text);
         else return;
-        await client.replyMessage({
-          replyToken: (event as webhook.MessageEvent).replyToken!,
-          messages: [{ type: 'text', text: reply }],
-        });
+        await Promise.all([
+          recordQuery(event.source, text),
+          client.replyMessage({
+            replyToken: (event as webhook.MessageEvent).replyToken!,
+            messages: [{ type: 'text', text: reply }],
+          }),
+        ]);
       }),
     ]);
     res.json({ ok: true });

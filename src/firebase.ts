@@ -76,3 +76,12 @@ export async function saveContact(contact: { id: string; type: 'user' | 'group' 
   });
   if (!res.ok) throw new Error(`traderie contacts: HTTP ${res.status}`);
 }
+
+export async function saveQuery(sourceId: string, text: string) {
+  const res = await fetch(`${TRADERIE_URL}/api/prices/queries`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-token': process.env.TRADERIE_TOKEN ?? '' },
+    body: JSON.stringify({ source_id: sourceId, text: text.slice(0, 200) }),
+  });
+  if (!res.ok) throw new Error(`traderie queries: HTTP ${res.status}`);
+}
